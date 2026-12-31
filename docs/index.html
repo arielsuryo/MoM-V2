@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171532">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; frame-src https://script.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Minutes of Meeting - STAR CREATIVE</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="app"><main class="boot" aria-busy="true">Opening STAR CREATIVE…</main></div>
+  <div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dialog-buttons">
+        <button class="button secondary" value="cancel" autofocus>Cancel</button>
+        <button class="button primary" value="confirm" id="confirm-button">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
