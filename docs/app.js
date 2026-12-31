@@ -8,7 +8,7 @@ const statusOptions = ['Open', 'In progress', 'Done'];
 const types = ['Internal', 'Client', 'Vendor'];
 const state = {
   actor: null, token: '', screen: 'meetings', page: 1, filter: 'All', client: '', query: '',
-  actionStatus: 'Active', actionQuery: '', id: '', meeting: null, clients: [], dirty: false,
+  actionStatus: 'Active', actionQuery: '', id: '', meeting: null, clients: null, dirty: false,
   pending: false, epoch: 0
 };
 const operations = new Map();
@@ -170,7 +170,7 @@ function clearSession() {
   state.query = '';
   state.actionQuery = '';
   state.client = '';
-  state.clients = [];
+  state.clients = null;
   state.filter = 'All';
   state.actionStatus = 'Active';
   state.page = 1;
@@ -447,16 +447,73 @@ function repeaterSection(kind, title, singular, rows, includeBlank) {
     '<button class="text-button" type="button" data-do="add" data-value="' + kind + '">＋ Add ' + singular + '</button></section>';
 }
 
+function clientField(meeting) {
+  const current = meeting?.client;
+  if (meeting?.clientLocked) return input('Client / Project', 'client', current, 'readonly');
+  const clients = current && !state.clients.includes(current) ? [current, ...state.clients] : state.clients;
+  return '<div><label class="field">Client / Project<select id="client-select" name="client" required>' +
+    options(clients, current, 'Choose a client / project') + '</select></label>' +
+    '<div id="new-client-fields" hidden>' +
+    input('New client / project name', 'newClient', '', 'id="new-client-name" maxlength="120" disabled aria-describedby="client-matches"') +
+    '<div id="client-matches" hidden></div></div>' +
+    '<button type="button" class="text-button small" data-do="toggle-client" aria-expanded="false" ' +
+    'aria-controls="new-client-fields">＋ Add new client / project</button></div>';
+}
+
+function toggleClientField(adding) {
+  const select = document.querySelector('#client-select');
+  const name = document.querySelector('#new-client-name');
+  const toggle = document.querySelector('[data-do="toggle-client"]');
+  select.closest('label').hidden = adding;
+  select.disabled = adding;
+  document.querySelector('#new-client-fields').hidden = !adding;
+  name.disabled = !adding;
+  name.required = adding;
+  toggle.setAttribute('aria-expanded', String(adding));
+  toggle.textContent = adding ? 'Choose a saved client / project' : '＋ Add new client / project';
+  if (adding) renderClientMatches(name);
+  (adding ? name : select).focus();
+}
+
+function clientKey(name) {
+  return name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function matchingClients(name) {
+  const key = clientKey(name);
+  const condensed = key.replace(/[^\p{L}\p{N}]/gu, '');
+  return state.clients.filter(client => {
+    const saved = clientKey(client);
+    if (key && saved === key) return true;
+    const words = saved.match(/[\p{L}\p{N}]+/gu) || [];
+    const initials = words.map(word => Array.from(word)[0]).join('');
+    const full = words.join('');
+    return (condensed.length >= 2 && condensed === initials) ||
+      (condensed.length >= 3 && full.length >= 3 && (full.startsWith(condensed) || condensed.startsWith(full)));
+  });
+}
+
+function renderClientMatches(input) {
+  const clients = matchingClients(input.value);
+  const exact = clients.find(client => clientKey(client) === clientKey(input.value));
+  input.setCustomValidity(exact ? 'This client already exists. Choose it below.' : '');
+  const matches = document.querySelector('#client-matches');
+  matches.hidden = clients.length === 0;
+  matches.innerHTML = clients.length ?
+    '<p class="small subtle" role="status">' + (exact ? 'This client already exists.' : 'Similar saved clients') + '</p>' +
+    '<div class="action-buttons">' + (exact ? [exact] : clients.slice(0, 4)).map(client =>
+      '<button type="button" class="text-button small" data-do="use-client" data-value="' + esc(client) + '">Use ' +
+      esc(client) + '</button>').join('') + '</div>' : '';
+}
+
 function renderEditor(m) {
-  const clientAttrs = 'required maxlength="120" list="known-clients"' + (m?.clientLocked ? ' readonly' : '');
   const extra = m?.objective || m?.nextMeeting || m?.notes;
   content().innerHTML = '<button class="text-button back" data-do="cancel">← Back</button><div class="page-heading"><div><h1>' +
     (m ? 'Edit meeting' : 'New meeting') + '</h1><p class="subtle">Dates and times use WIB.</p></div></div>' +
     '<form id="meeting-form" class="form-stack">' + feedback() +
     '<section class="panel form-section"><h2>Meeting details</h2><div class="form-grid">' +
     '<div class="wide">' + input('Meeting title', 'title', m?.title, 'required maxlength="160"') + '</div>' +
-    input('Client / Project', 'client', m?.client, clientAttrs) +
-    '<datalist id="known-clients">' + options(state.clients) + '</datalist>' +
+    clientField(m) +
     '<label class="field">Meeting type<select name="type">' + options(types, m?.type, 'Choose a type') + '</select></label>' +
     '<div class="wide form-grid three">' +
     input('Date', 'date', m?.date || currentDay(), 'type="date" required min="1900-01-01" max="9999-12-31"') +
@@ -489,8 +546,8 @@ function meetingPayload(form, saveAs) {
   const lines = name => value(name).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const m = state.meeting;
   return { ...(m ? { id: m.id, revision: m.revision } : {}),
-    ...Object.fromEntries(['title', 'client', 'date', 'type', 'start', 'end', 'location', 'objective', 'nextMeeting',
-      'notes'].map(key => [key, value(key)])), state: saveAs,
+    ...Object.fromEntries(['title', 'date', 'type', 'start', 'end', 'location', 'objective', 'nextMeeting',
+      'notes'].map(key => [key, value(key)])), state: saveAs, client: value('client') || value('newClient'),
     attendees: records('attendees', ['name', 'role', 'company']), discussions: records('discussions', ['topic', 'summary']),
     actions: records('actions', ['task', 'owner', 'due', 'status']), decisions: lines('decisions'),
     confirmations: lines('confirmations') };
@@ -521,7 +578,6 @@ async function navigate(screen, id = '') {
   window.scrollTo(0, 0);
   if (screen === 'meetings') meetingFrame();
   else if (screen === 'actions') actionsFrame();
-  else if (screen === 'editor') { renderEditor(state.meeting); return; }
   else content().innerHTML = loading();
   await refresh();
 }
@@ -539,6 +595,13 @@ async function refresh() {
     } else if (screen === 'detail') {
       const data = await api('meeting', { id });
       if (epoch === state.epoch) renderDetail(data);
+    } else if (screen === 'editor') {
+      const clients = state.clients ?? (await api('meetings')).clients;
+      if (epoch === state.epoch) {
+        state.clients = clients;
+        renderEditor(state.meeting);
+        content().querySelector('[name="title"]').focus();
+      }
     } else if (screen === 'activity') {
       const data = await api('activity', { page });
       if (epoch === state.epoch) renderActivity(data);
@@ -551,7 +614,8 @@ async function refresh() {
     const container = document.querySelector('#results') || content();
     if (container) container.innerHTML = empty('Could not load this page', error.message,
       '<button class="button secondary" data-do="retry">Try again</button>' +
-      (screen === 'detail' ? ' <button class="button secondary" data-do="back">Back</button>' : ''));
+      (screen === 'detail' ? ' <button class="button secondary" data-do="back">Back</button>' :
+        screen === 'editor' ? ' <button class="button secondary" data-do="cancel">Cancel</button>' : ''));
   }
 }
 
@@ -599,7 +663,12 @@ async function onClick(event) {
   } else if (verb === 'new' || verb === 'edit') {
     if (verb === 'new') { state.meeting = null; backScreen = 'meetings'; }
     await navigate('editor');
-    content().querySelector('[name="title"]').focus();
+  } else if (verb === 'toggle-client') {
+    toggleClientField(button.getAttribute('aria-expanded') === 'false');
+  } else if (verb === 'use-client') {
+    document.querySelector('#client-select').value = value;
+    toggleClientField(false);
+    state.dirty = true;
   } else if (verb === 'open') {
     backScreen = state.screen;
     await navigate('detail', id);
@@ -672,6 +741,7 @@ app.addEventListener('click', onClick);
 
 app.addEventListener('input', event => {
   if (event.target.closest('#meeting-form')) state.dirty = true;
+  if (event.target.id === 'new-client-name') renderClientMatches(event.target);
   if (event.target.id === 'search') {
     clearTimeout(searchTimer);
     state.query = event.target.value.trim();
@@ -733,8 +803,13 @@ app.addEventListener('submit', async event => {
     return;
   }
   const saveAs = event.submitter?.value || 'Draft';
-  if (form.id === 'meeting-form' && saveAs === 'Final' && state.meeting?.state !== 'Final' &&
-      !await ask('Save as final?', 'After this, only Head of Production can edit the meeting.', 'Save final')) return;
+  if (form.id === 'meeting-form') {
+    const newClient = new FormData(form).get('newClient')?.trim();
+    if (newClient && matchingClients(newClient).length && !await ask('Add a separate client / project?',
+      'A similar name already exists. Save “' + newClient + '” as a separate client / project?', 'Keep separate')) return;
+    if (saveAs === 'Final' && state.meeting?.state !== 'Final' &&
+        !await ask('Save as final?', 'After this, only Head of Production can edit the meeting.', 'Save final')) return;
+  }
   state.pending = true;
   const buttons = [...form.querySelectorAll('button')];
   buttons.forEach(button => { button.disabled = true; });
@@ -743,6 +818,9 @@ app.addEventListener('submit', async event => {
   try {
     if (form.id === 'meeting-form') {
       const data = await mutate('save', meetingPayload(form, saveAs));
+      if (!state.clients.includes(data.client)) {
+        state.clients = [...state.clients, data.client].sort((a, b) => a.localeCompare(b));
+      }
       state.dirty = false;
       state.screen = 'detail';
       state.id = data.id;
